@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0e1a24" />
+  <title>Vocab TaskUs</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%97%A3%EF%B8%8F%3C/text%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #0e1a24;
+      --card: #12212e;
+      --border: #253645;
+      --text: #e9f0f6;
+      --muted: #8aa0b3;
+      --accent: #4fc3f7;
+      --accent-bg: #123448;
+      --good: #58cc02;
+      --good-bg: #1b3a0e;
+      --bad: #ff5b6a;
+      --bad-bg: #3a1418;
+      --matched: #1a2732;
+      --matched-text: #4a5a6a;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      height: 100%;
+      overscroll-behavior: none;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+      min-height: 100dvh;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 20px 8px;
+    }
+    .title { font-size: 15px; color: var(--muted); font-weight: 600; letter-spacing: 0.5px; }
+    .counter { font-size: 15px; color: var(--muted); font-weight: 600; }
+    .counter .num { color: var(--good); font-weight: 700; }
+    .prompt {
+      padding: 4px 20px 16px;
+      font-size: 22px;
+      font-weight: 800;
+    }
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-auto-rows: 1fr;
+      gap: 12px;
+      padding: 4px 16px 20px;
+      align-content: stretch;
+    }
+    button.word {
+      appearance: none;
+      background: var(--card);
+      color: var(--text);
+      border: 2px solid var(--border);
+      border-bottom-width: 4px;
+      border-radius: 14px;
+      font-size: 17px;
+      font-weight: 600;
+      font-family: inherit;
+      padding: 10px 8px;
+      min-height: 62px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      line-height: 1.15;
+      transition: transform 60ms ease, background 120ms, border-color 120ms, color 120ms, opacity 200ms;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    button.word:active { transform: translateY(1px); border-bottom-width: 3px; }
+    button.word.selected {
+      background: var(--accent-bg);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    button.word.good {
+      background: var(--good-bg);
+      border-color: var(--good);
+      color: var(--good);
+    }
+    button.word.bad {
+      background: var(--bad-bg);
+      border-color: var(--bad);
+      color: var(--bad);
+      animation: shake 300ms ease;
+    }
+    button.word.matched {
+      background: var(--matched);
+      border-color: var(--matched);
+      color: var(--matched-text);
+      cursor: default;
+      opacity: 0.55;
+    }
+    button.word.matched:active { transform: none; border-bottom-width: 4px; }
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-4px); }
+      40% { transform: translateX(4px); }
+      60% { transform: translateX(-3px); }
+      80% { transform: translateX(3px); }
+    }
+    .loading {
+      grid-column: 1 / -1;
+      text-align: center;
+      color: var(--muted);
+      padding: 40px 0;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title">Vocab TaskUs</div>
+    <div class="counter">Paires : <span class="num" id="counter">0</span></div>
+  </header>
+  <div class="prompt">Appuie sur les paires</div>
+  <main id="grid">
+    <div class="loading">Chargement…</div>
+  </main>
+
+  <script>
+    const PAIRS_PER_ROUND = 5;
+    const STORAGE_KEY = "vocab-taskus-counter";
+
+    let vocab = [];
+    let currentPairs = [];
+    let selected = [];
+    let matchedThisRound = 0;
+    let locked = false;
+    let totalCounter = Number(localStorage.getItem(STORAGE_KEY) || 0);
+
+    const grid = document.getElementById("grid");
+    const counterEl = document.getElementById("counter");
+    counterEl.textContent = totalCounter;
+
+    function shuffle(arr) {
+      const a = arr.slice();
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    function pickPairs() {
+      return shuffle(vocab).slice(0, PAIRS_PER_ROUND);
+    }
+
+    function renderRound() {
+      matchedThisRound = 0;
+      selected = [];
+      locked = false;
+      currentPairs = pickPairs();
+      const tokens = [];
+      currentPairs.forEach((p, i) => {
+        tokens.push({ text: p.en, pairId: i, lang: "en" });
+        tokens.push({ text: p.fr, pairId: i, lang: "fr" });
+      });
+      const shuffled = shuffle(tokens);
+      grid.innerHTML = "";
+      shuffled.forEach(tok => {
+        const btn = document.createElement("button");
+        btn.className = "word";
+        btn.type = "button";
+        btn.textContent = tok.text;
+        btn.dataset.pairId = tok.pairId;
+        btn.dataset.lang = tok.lang;
+        btn.addEventListener("click", () => onTap(btn));
+        grid.appendChild(btn);
+      });
+    }
+
+    function onTap(btn) {
+      if (locked) return;
+      if (btn.classList.contains("matched")) return;
+      if (btn.classList.contains("selected")) {
+        btn.classList.remove("selected");
+        selected = selected.filter(b => b !== btn);
+        return;
+      }
+      btn.classList.add("selected");
+      selected.push(btn);
+      if (selected.length < 2) return;
+
+      const [a, b] = selected;
+      selected = [];
+      const samePair = a.dataset.pairId === b.dataset.pairId;
+      const differentLang = a.dataset.lang !== b.dataset.lang;
+
+      if (samePair && differentLang) {
+        a.classList.remove("selected");
+        b.classList.remove("selected");
+        a.classList.add("good");
+        b.classList.add("good");
+        matchedThisRound++;
+        totalCounter++;
+        counterEl.textContent = totalCounter;
+        localStorage.setItem(STORAGE_KEY, String(totalCounter));
+        setTimeout(() => {
+          a.classList.remove("good");
+          b.classList.remove("good");
+          a.classList.add("matched");
+          b.classList.add("matched");
+          if (matchedThisRound === PAIRS_PER_ROUND) {
+            locked = true;
+            setTimeout(renderRound, 550);
+          }
+        }, 300);
+      } else {
+        locked = true;
+        a.classList.remove("selected");
+        b.classList.remove("selected");
+        a.classList.add("bad");
+        b.classList.add("bad");
+        setTimeout(() => {
+          a.classList.remove("bad");
+          b.classList.remove("bad");
+          locked = false;
+        }, 500);
+      }
+    }
+
+    fetch("vocab.json")
+      .then(r => r.json())
+      .then(data => {
+        vocab = data;
+        renderRound();
+      })
+      .catch(err => {
+        grid.innerHTML = '<div class="loading">Erreur de chargement</div>';
+        console.error(err);
+      });
+  </script>
+</body>
+</html>
